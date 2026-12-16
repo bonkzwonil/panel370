@@ -1,0 +1,12 @@
+ldmod panel370
+panel370 status
+panel370 start
+pause 2
+panel370 status
+panel370 show
+panel370 mb 0130,0131-0133
+panel370 status
+panel370 stop
+rmmod panel370
+pause 1
+quit

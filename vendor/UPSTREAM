@@ -1,0 +1,19 @@
+Third-party code in vendor/, and where it came from.
+
+vendor/pidp8i/   PiDP-8/I software, https://github.com/tangentsoft/pidp8i
+                 (mirror of https://tangentsoft.com/pidp8i)
+                 commit 761cafef7eaf827be5e47d7a6502e64213044455 (2026-12-11)
+                 gpio-common.c (generated from src/gpio-common.c.in),
+                 gpio-common.h, gpio-ils.c, pidp8i.h
+                 License: SIMH license (MIT style), in each file's header;
+                 see COPYING.md for the PiDP-8/I project's license overview.
+                 Local changes are marked "PANEL370" in the source.
+
+vendor/pinctrl/  Raspberry Pi pinctrl gpiolib, as bundled in the PiDP-8/I
+                 tree above (src/pinctrl); originally from
+                 https://github.com/raspberrypi/utils
+                 License: BSD 3-clause, Copyright (c) 2023 Raspberry Pi Ltd,
+                 see LICENSE.
+
+Hercules (SDL-Hercules, https://github.com/SDL-Hercules-390/hyperion) is not
+included. The module is compiled against its headers and loaded into it.

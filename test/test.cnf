@@ -1,0 +1,25 @@
+# panel370 S/370 test system  (SDL-Hercules 4.x)
+# No network devices; console port moved off 3270 and bound to localhost;
+# HTTP server intentionally NOT configured (it would bind 0.0.0.0).
+ARCHLVL   S/370
+NUMCPU    1
+MAXCPU    1
+MAINSIZE  16
+CPUSERIAL 037000
+CPUMODEL  3168
+CNSLPORT  127.0.0.1:13270
+OSTAILOR  QUIET
+TIMERINT  DEFAULT
+
+# --- DASD: 4 x 3350, 10 cylinders each, compressed CCKD ---
+0130 3350 dasd/d130.cckd
+0131 3350 dasd/d131.cckd
+0132 3350 dasd/d132.cckd
+0133 3350 dasd/d133.cckd
+
+# --- tape: 2 x 3420 work drives (AWS, rewritten by the workload) ---
+0480 3420 tape/t480.aws
+0481 3420 tape/t481.aws
+
+# --- IPL tape (read-only, holds the generated core image) ---
+0580 3420 ipltape.aws ro

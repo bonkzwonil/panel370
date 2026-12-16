@@ -1,0 +1,18 @@
+# build output
+build*/
+*.o
+*.so
+# local Hercules trees
+src-ext/
+hyperion/
+# generated test files
+test/core.bin
+test/ipltape.aws
+test/dasd/
+test/tape/
+test/*.log
+test/*.pid
+test/herc.fifo
+smoke/*.log
+dist/
+build-ci/

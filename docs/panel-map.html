@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel370 lamp map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#16110d;--deep:#0f0b08;--low:#241a13;--ink:#efe6d2;--dim:#b9ab93;--amber:#ffb23e;--rule:#3a2c21}
+:root[data-theme=light]{color-scheme:dark}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:600 clamp(32px,5vw,52px)/1.05 "Barlow Condensed",sans-serif;margin:0 0 10px}
+h2{font:600 clamp(26px,3.4vw,36px)/1.1 "Barlow Condensed",sans-serif;margin:0 0 18px}
+p{max-width:68ch;margin:0 0 12px}
+.lead{color:var(--dim)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+svg.panel{display:block;width:100%;min-width:760px;height:auto;background:var(--deep);border-radius:6px}
+.bar{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;margin-top:14px}
+#info{flex:1 1 320px;min-height:3.2em;margin:0;padding:10px 14px;background:var(--low);border-radius:4px}
+#info b{color:var(--amber);font-weight:600}
+button{font:600 16px "IBM Plex Sans",sans-serif;min-height:44px;padding:0 20px;border:1px solid var(--amber);background:transparent;color:var(--amber);border-radius:4px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.hint{font-size:14px;color:var(--dim);margin-top:10px}
+.low{background:var(--low)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:8px 48px}
+.grp h3{font:600 20px "Barlow Condensed",sans-serif;color:var(--amber);margin:18px 0 4px}
+.row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr);gap:12px;padding:9px 0;border-top:1px solid var(--rule)}
+.row span:first-child{font:600 15px "Barlow Condensed",sans-serif;letter-spacing:.02em;padding-top:2px}
+.row small{display:block;color:var(--dim);font-size:14px}
+.sw{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:24px}
+.sw div{border-top:2px solid var(--amber);padding-top:10px}
+.sw strong{font:600 22px "Barlow Condensed",sans-serif;display:block}
+.foot{font-size:14px;color:var(--dim)}
+.lamp{cursor:pointer}
+.png body{background:#0f0b08}.png body>section,.png header .wrap>:not(.scroll){display:none}
+.png .band{padding:0}.png svg.panel{min-width:0;border-radius:0}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <h1>The PiDP-8/I panel as a System/370</h1>
+  <p class="lead">What each lamp shows while <code>panel370</code> runs in Hercules. The lamps replay the workload from <code>test/</code>: four disks, two tapes, code at four addresses, short wait states.</p>
+  <div class="scroll"><svg class="panel" id="panel" viewBox="0 0 1120 610" role="img" aria-label="Front panel with all lamps and switches, each labelled with its S/370 meaning"></svg></div>
+  <div class="bar">
+   <p id="info" aria-live="polite">Hover over a lamp or tap it.</p>
+   <button id="run" type="button">Pause</button>
+  </div>
+  <p class="hint">On a phone, scroll the drawing sideways. Brightness = share of samples in which the bit was set, as on the real panel.</p>
+ </div>
+</header>
+
+<section class="band low">
+ <div class="wrap">
+  <h2>What the lamps show</h2>
+  <div class="grid" id="list"></div>
+ </div>
+</section>
+
+<section class="band">
+ <div class="wrap">
+  <h2>The switches are only read</h2>
+  <div class="sw">
+   <div><strong>INST FIELD</strong>Selects the CPU whose PSW is shown. If that CPU does not exist, the panel shows CPU 0.</div>
+   <div><strong>DATA FIELD</strong>Pages through the devices when there are more than 12 disks or tapes; the page wraps around.</div>
+   <div><strong>SR and control keys</strong>START, STOP, DEP, EXAM and all others do nothing. Nothing on the panel can stop, start or IPL the operating system.</div>
+  </div>
+  <p class="foot" style="margin-top:28px">Commands: <code>panel370 start | stop | status | show | hold | rate | cpu | page | mb | ac</code>.</p>
+ </div>
+</section>
+
+<script>
+{
+/* #png: panel only, fixed snapshot, for README/docs images */
+const PNG=location.hash==='#png';
+if(PNG){document.documentElement.classList.add('png');let s=370;Math.random=()=>((s=Math.imul(s,1103515245)+12345>>>0)/4294967296)}
+const NS='http://www.w3.org/2000/svg';
+const svg=document.getElementById('panel');
+const info=document.getElementById('info');
+const el=(n,a,p=svg)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p.appendChild(e);return e};
+const txt=(x,y,s,o={})=>{const t=el('text',Object.assign({x,y,fill:'#efe6d2','font-family':'Barlow Condensed, sans-serif','font-size':13,'font-weight':600,'text-anchor':'middle'},o));t.textContent=s;return t};
+
+/* glow gradient */
+const defs=el('defs',{});
+const rg=el('radialGradient',{id:'glow'},defs);
+el('stop',{offset:'0%','stop-color':'#ffcf7a','stop-opacity':'0.9'},rg);
+el('stop',{offset:'100%','stop-color':'#ff9a1f','stop-opacity':'0'},rg);
+el('rect',{x:0,y:462,width:1120,height:148,fill:'#241a13'});
+
+const lamps=[];
+function lamp(x,y,key,bit,tip){
+ const g=el('g',{class:'lamp',tabindex:0,role:'button','aria-label':tip});
+ el('circle',{cx:x,cy:y,r:10,fill:'#2b2019',stroke:'#4a3829','stroke-width':1.5},g);
+ const h=el('circle',{cx:x,cy:y,r:22,fill:'url(#glow)',opacity:0},g);
+ const c=el('circle',{cx:x,cy:y,r:8.5,fill:'#ffb23e',opacity:0},g);
+ const show=()=>{info.innerHTML=tip};
+ g.addEventListener('pointerenter',show);g.addEventListener('click',show);g.addEventListener('focus',show);
+ lamps.push({key,bit,c,h,b:0});
+}
+const mx=i=>262+i*28+Math.floor(i/3)*14;      /* 12-lamp registers */
+const px=j=>40+j*28+Math.floor(j/3)*14;       /* DF / IF */
+const rowY=[96,176,256,336,416];
+
+/* main registers: panel name, S/370 meaning, per-lamp tip */
+const regs=[
+ ['PROGRAM COUNTER','instruction address, bits 8–19','pc',i=>`instruction address bit ${8+i}`],
+ ['MEMORY ADDRESS','instruction address, bits 20–31','ma',i=>`instruction address bit ${20+i}`],
+ ['MEMORY BUFFER','disk activity, 12 slots · test: 0130–0133','mb',i=>`disk slot ${i}${i<4?` (test: ${(0x130+i).toString(16).toUpperCase().padStart(4,'0')})`:''}`],
+ ['ACCUMULATOR','tape activity, 12 slots · test: 0480, 0481, 0580','ac',i=>`tape slot ${i}${i<3?` (test: ${['0480','0481','0580'][i]})`:''}`],
+ ['MULTIPLIER QUOTIENT','PSW bits 0–11: system mask + protection key','mq',i=>`PSW bit ${i}: ${['always 0 in EC mode','PER mask','always 0 in EC mode','always 0 in EC mode','always 0 in EC mode','DAT mode','I/O mask','external mask'][i]||'protection key'}`]
+];
+regs.forEach(([name,mean,key,tip],r)=>{
+ const y=rowY[r];
+ txt(437,y-22,name);
+ for(let i=0;i<12;i++)lamp(mx(i),y,key,11-i,`<b>${name}</b> · ${tip(i)}`);
+ txt(437,y+(key==='mq'?38:32),mean,{fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':12.5,'font-weight':400});
+});
+/* MQ bit captions */
+[['PER',1],['DAT',5],['I/O',6],['EXT',7]].forEach(([s,i])=>txt(mx(i),rowY[4]+22,s,{'font-size':10.5,fill:'#b9ab93'}));
+txt((mx(8)+mx(11))/2,rowY[4]+22,'key',{'font-size':10.5,fill:'#b9ab93'});
+
+/* prefix lamps */
+txt(68,rowY[0]-22,'DATA FIELD');txt(166,rowY[0]-22,'INST FIELD');
+for(let j=0;j<3;j++)lamp(px(j),rowY[0],'df',2-j,'<b>DATA FIELD</b> · device page shown (DF switches)');
+for(let j=0;j<3;j++)lamp(px(3+j),rowY[0],'if',2-j,'<b>INST FIELD</b> · CPU shown (IF switches)');
+txt(68,rowY[0]+32,'device page',{fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':12.5,'font-weight':400});
+txt(166,rowY[0]+32,'CPU number',{fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':12.5,'font-weight':400});
+txt(194,rowY[3]-22,'LINK');
+lamp(194,rowY[3],'link',0,'<b>LINK</b> · other channel activity: reader, printer, punch, 3270, CTC');
+txt(150,rowY[3]+32,'other channels',{fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':12.5,'font-weight':400});
+txt(138,rowY[4]-22,'STEP COUNTER');
+for(let i=0;i<5;i++)lamp(82+i*28,rowY[4],'sc',i,`<b>STEP COUNTER</b> · CPU busy, lamp ${i+1} from ${i*20+10} %`);
+txt(138,rowY[4]+38,'CPU busy, 20 % per lamp',{fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':12.5,'font-weight':400});
+
+/* right-hand columns */
+const cols=[
+ [690,[['AND','CC 0','cc',0],['TAD','CC 1','cc',1],['ISZ','CC 2','cc',2],['DCA','CC 3','cc',3],
+       ['JMS','fixed-point overflow','pm',3],['JMP','decimal overflow','pm',2],['IOT','exponent underflow','pm',1],['OPR','significance','pm',0]]],
+ [830,[['FETCH','supervisor state','sup',0],['EXECUTE','problem state','prob',0],['DEFER','DAT on','dat',0],
+       ['WORD COUNT','EC mode','ec',0],['CURRENT ADDRESS','machine-check mask','mc',0],['BREAK','external mask','ext',0]]],
+ [970,[['ION','I/O interrupts on','ion',0],['PAUSE','wait state','wait',0],['RUN','CPU running','run',0]]]
+];
+const heads=['condition code · program mask','PSW state','CPU'];
+cols.forEach(([x,items],ci)=>{
+ txt(x+56,62,heads[ci],{fill:'#b9ab93','font-family':'IBM Plex Sans, sans-serif','font-size':11.5,'font-weight':400});
+ items.forEach(([n,m,key,bit],k)=>{
+  const y=96+k*44;
+  lamp(x,y,key,bit,`<b>${n}</b> · ${m}`);
+  txt(x+20,y-1,n,{'text-anchor':'start'});
+  txt(x+20,y+14,m,{'text-anchor':'start',fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':11.5,'font-weight':400});
+ });
+});
+
+/* switches */
+const sw=(x,c)=>{el('rect',{x:x-8,y:486,width:16,height:42,rx:3,fill:c});el('rect',{x:x-8,y:486,width:16,height:10,rx:3,fill:'#000',opacity:.18})};
+for(let j=0;j<6;j++)sw(px(j),Math.floor(j/3)%2?'#e8dcc0':'#7a3e1d');
+for(let i=0;i<12;i++)sw(mx(i),Math.floor(i/3)%2?'#e8dcc0':'#7a3e1d');
+['START','LOAD ADD','DEP','EXAM','CONT','STOP','SING STEP','SING INST'].forEach((n,k)=>{const x=690+k*54;sw(x,k%2?'#e8dcc0':'#7a3e1d');txt(x,546,n,{'font-size':10.5,fill:'#b9ab93'})});
+txt(68,546,'DF',{'font-size':11});txt(166,546,'IF',{'font-size':11});txt(437,546,'SWITCH REGISTER',{'font-size':11});
+const note={fill:'#ffb23e','font-family':'IBM Plex Sans, sans-serif','font-size':12.5,'font-weight':400};
+txt(117,580,'device page · CPU select',note);
+txt(437,580,'no function',note);
+txt(879,580,'no function – never touch the machine',note);
+
+/* ---- simulated test run ---- */
+const bases=[0x001000,0x0A5000,0x55AA00,0xF00F00];
+const dasdP=[.85,.6,.34,.1], tapeP=[.55,.07,0];
+let dev={mb:0,ac:0};
+function sample(){
+ const wait=Math.random()<.4;
+ const ia=wait?0x0010CA:(bases[Math.floor(Math.random()*4)]+((Math.random()*48)&~1));
+ const sm=wait?0x03:0x00, cc=Math.floor(Math.random()*4), pm=wait?0xA:[0x0,0x8,0x4,0xC][Math.floor(Math.random()*4)];
+ return {pc:ia>>12&4095, ma:ia&4095, mb:dev.mb, ac:dev.ac, mq:(sm<<4), cc:1<<cc, pm,
+  sup:1,prob:0,dat:0,ec:1,mc:0,ext:sm&1,ion:sm&2?1:0,wait:wait?1:0,run:wait?0:1,sc:0b00111,df:0,if:0,link:0};
+}
+function frame(n){
+ dev.mb=dasdP.reduce((v,p,i)=>v|(Math.random()<p?1<<(11-i):0),0);
+ dev.ac=tapeP.reduce((v,p,i)=>v|(Math.random()<p?1<<(11-i):0),0);
+ const on=new Array(lamps.length).fill(0);
+ for(let s=0;s<n;s++){const st=sample();lamps.forEach((l,i)=>{if(st[l.key]>>l.bit&1)on[i]++})}
+ return on.map(v=>v/n);
+}
+function paint(t,rise=.32,fall=.11){
+ lamps.forEach((l,i)=>{l.b+=(t[i]-l.b)*(t[i]>l.b?rise:fall);l.c.setAttribute('opacity',(l.b).toFixed(3));l.h.setAttribute('opacity',(l.b*.55).toFixed(3))});
+}
+const btn=document.getElementById('run');
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let running=!still&&!PNG,last=0;
+btn.textContent=running?'Pause':'Play';
+btn.addEventListener('click',()=>{running=!running;btn.textContent=running?'Pause':'Play';if(running)requestAnimationFrame(loop)});
+function loop(ts){
+ if(!running)return;
+ if(ts-last>33){last=ts;paint(frame(24))}
+ requestAnimationFrame(loop);
+}
+/* first picture: a settled snapshot, then animate */
+/* PNG: average many frames so device lamps show their typical glow */
+let avg=frame(400);
+if(PNG){const k=80;avg=avg.map(()=>0);for(let f=0;f<k;f++)frame(60).forEach((v,i)=>avg[i]+=v/k)}
+paint(avg,1,1);
+if(running)requestAnimationFrame(loop);
+
+/* list below */
+const groups=[
+ ['Address and PSW',[
+  ['PROGRAM COUNTER','instruction address bits 8–19','High half of the 24-bit address in the PSW.'],
+  ['MEMORY ADDRESS','instruction address bits 20–31','When code jumps between addresses, the bits glow at mixed brightness.'],
+  ['MULTIPLIER QUOTIENT','PSW bits 0–11','System mask (PER, DAT, I/O, external) and the 4-bit protection key.']]],
+ ['Devices',[
+  ['MEMORY BUFFER','disks, 12 slots','Sorted by device number, 40 ms afterglow; more I/O, brighter lamp. Choose the list with panel370 mb.'],
+  ['ACCUMULATOR','tapes, 12 slots','The same for 3420, 3480 and friends. Choose the list with panel370 ac.'],
+  ['LINK','all other channels','Reader, printer, punch, 3270, CTC.']]],
+ ['Condition code and program mask',[
+  ['AND · TAD · ISZ · DCA','CC 0 · 1 · 2 · 3','Exactly one lamp per sample; on average the brightness shows which condition codes are common.'],
+  ['JMS · JMP · IOT · OPR','program mask','Fixed-point overflow, decimal overflow, exponent underflow, significance.']]],
+ ['State',[
+  ['FETCH · EXECUTE','supervisor · problem state','Operating system code lights FETCH, applications light EXECUTE.'],
+  ['DEFER','DAT on','Nearly always on under MVS.'],
+  ['WORD COUNT','EC mode','Steadily on under MVS.'],
+  ['CURRENT ADDRESS · BREAK','machine-check · external mask','Interrupt masks in the PSW.'],
+  ['RUN · PAUSE · ION','running · wait · I/O interrupts','An idle MVS: RUN dim, PAUSE bright.'],
+  ['STEP COUNTER','CPU busy','A bar graph, 20 % per lamp.'],
+  ['INST FIELD · DATA FIELD','CPU · device page','Show what the IF and DF switches select.']]]
+];
+document.getElementById('list').innerHTML=groups.map(([h,rows])=>`<div class="grp"><h3>${h}</h3>${rows.map(([a,b,c])=>`<div class="row"><span>${a}</span><span>${b}<small>${c}</small></span></div>`).join('')}</div>`).join('');
+}
+</script>
+</body>
+</html>

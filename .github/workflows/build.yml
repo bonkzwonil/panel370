@@ -1,0 +1,131 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HERCULES_SMOKE_REF: Release_4.9.1
+
+jobs:
+  # Build a real Hercules on x86-64 and load the module (virtual GPIO) into it.
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install build tools
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y autoconf automake libtool libltdl-dev m4 cmake zlib1g-dev libbz2-dev
+
+      - name: Cache Hercules
+        id: herc-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/herc
+          key: hercules-${{ env.HERCULES_SMOKE_REF }}-ubuntu-24.04-v1
+
+      - name: Build Hercules ${{ env.HERCULES_SMOKE_REF }}
+        if: steps.herc-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --filter=blob:none https://github.com/SDL-Hercules-390/hyperion.git ~/hyperion-full
+          cd ~/hyperion-full
+          git -c advice.detachedHead=false checkout -q "$HERCULES_SMOKE_REF"
+          ./autogen.sh > /dev/null
+          ./configure --prefix="$HOME/herc" > /dev/null
+          make -j"$(nproc)" > make.log 2>&1 || { tail -50 make.log; exit 1; }
+          make install > /dev/null
+
+      - name: Configure Hercules source for the module build
+        run: |
+          git clone -q --filter=blob:none https://github.com/SDL-Hercules-390/hyperion.git ../hyperion
+          cd ../hyperion
+          git -c advice.detachedHead=false checkout -q "$HERCULES_SMOKE_REF"
+          ./autogen.sh > /dev/null
+          ./configure --prefix="$HOME/herc" > /dev/null
+
+      - name: Build module (virtual GPIO)
+        run: make HERC_SRC=../hyperion HERC_LIB= VGPIO=1 OUT=build-vgpio
+
+      - name: Smoke test
+        run: smoke/run-smoke.sh build-vgpio/panel370.so "$HOME/herc"
+
+  # The release modules: real GPIO, for Raspberry Pi OS (Debian bullseye
+  # and later), built in emulated ARM containers.
+  module:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux/arm/v7, linux/arm64]
+        hercules:
+          # Hercules shipped with TK5 (version 4.3.9999.10139-SDL-g3df3b2f)
+          - name: 4.3.9999-tk5
+            ref: 3df3b2f7ad65604cdbc7cfe845f1eacc432f8468
+            configure: --enable-multi-cpu=64
+          - name: 4.9.1
+            ref: Release_4.9.1
+            configure: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: ver
+        run: echo "v=$(git describe --tags --always --dirty)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+
+      - name: Build in Debian bullseye (${{ matrix.platform }})
+        run: |
+          docker run --rm --platform ${{ matrix.platform }} \
+            -e PANEL370_VERSION=${{ steps.ver.outputs.v }} \
+            -v "$PWD":/w -w /w debian:bullseye \
+            sh -c 'ci/build-module.sh "$0" "$1" $2 && chown -R '"$(id -u):$(id -g)"' dist build-ci' \
+            "${{ matrix.hercules.ref }}" "${{ matrix.hercules.name }}" "${{ matrix.hercules.configure }}"
+
+      - name: Artifact name
+        id: art
+        run: echo "n=$(echo '${{ matrix.platform }}-${{ matrix.hercules.name }}' | tr '/' '-')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel370-${{ steps.art.outputs.n }}
+          path: dist/*.so
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [smoke, module]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: panel370-*
+          merge-multiple: true
+
+      - name: Checksums
+        run: cd dist && sha256sum *.so > SHA256SUMS && cat SHA256SUMS
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.so dist/SHA256SUMS \
+            --title "panel370 $GITHUB_REF_NAME" \
+            --notes-file .github/release-notes.md
