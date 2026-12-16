@@ -16,8 +16,26 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 : "${PANEL370_VERSION:=dev}"
 : "${HYPERION_URL:=https://github.com/SDL-Hercules-390/hyperion.git}"
 
+# Build tools.  Once a Debian release reaches end of life, deb.debian.org
+# keeps serving its security index while the packages are removed (404).
+# archive.debian.org has the whole frozen release, including the security
+# updates already in the image, so use it whenever it has this release.
 if command -v apt-get >/dev/null && [ "$(id -u)" = 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
+    . /etc/os-release
+    C=$VERSION_CODENAME
+    ARCHIVE=http://archive.debian.org
+    # perl-base is in every Debian image; curl/wget are not
+    if perl -e 'use IO::Socket::INET; my $s=IO::Socket::INET->new(PeerAddr=>"archive.debian.org:80",Timeout=>10) or exit 1; print $s "HEAD /debian/dists/$ARGV[0]/Release HTTP/1.0\r\nHost: archive.debian.org\r\n\r\n"; exit((<$s> =~ / 200 /) ? 0 : 1)' "$C"; then
+        echo "using archive.debian.org for $C"
+        rm -f /etc/apt/sources.list.d/*
+        cat > /etc/apt/sources.list <<SRC
+deb $ARCHIVE/debian $C main
+deb $ARCHIVE/debian $C-updates main
+deb $ARCHIVE/debian-security $C-security main
+SRC
+        echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99archive
+    fi
     apt-get -qq update
     apt-get -qq install -y --no-install-recommends build-essential git ca-certificates \
         autoconf automake libtool libltdl-dev m4 cmake file zlib1g-dev libbz2-dev >/dev/null
