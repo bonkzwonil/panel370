@@ -46,7 +46,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 <header class="band">
  <div class="wrap">
   <h1>The PiDP-8/I panel as a System/370</h1>
-  <p class="lead">What each lamp shows while <code>panel370</code> runs in Hercules. The lamps replay the workload from <code>test/</code>: four disks, two tapes, code at four addresses, short wait states.</p>
+  <p class="lead">What each lamp shows while <code>panel370</code> runs in Hercules. The lamps replay the workload from <code>test/</code> with two users logged on: four disks, two tapes, two 3270 terminals, code at four addresses, short wait states.</p>
   <div class="scroll"><svg class="panel" id="panel" viewBox="0 0 1120 610" role="img" aria-label="Front panel with all lamps and switches, each labelled with its S/370 meaning"></svg></div>
   <div class="bar">
    <p id="info" aria-live="polite">Hover over a lamp or tap it.</p>
@@ -68,7 +68,7 @@ button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
   <h2>The switches are only read</h2>
   <div class="sw">
    <div><strong>INST FIELD</strong>Selects the CPU whose PSW is shown. If that CPU does not exist, the panel shows CPU 0.</div>
-   <div><strong>DATA FIELD</strong>Pages through the devices when there are more than 12 disks or tapes; the page wraps around.</div>
+   <div><strong>DATA FIELD</strong>Pages through the devices when there are more than 12 disks or 6 tapes; the page wraps around.</div>
    <div><strong>SR and control keys</strong>START, STOP, DEP, EXAM and all others do nothing. Nothing on the panel can stop, start or IPL the operating system.</div>
   </div>
   <p class="foot" style="margin-top:28px">Commands: <code>panel370 start | stop | status | show | hold | rate | cpu | page | mb | ac</code>.</p>
@@ -112,7 +112,7 @@ const regs=[
  ['PROGRAM COUNTER','instruction address, bits 8–19','pc',i=>`instruction address bit ${8+i}`],
  ['MEMORY ADDRESS','instruction address, bits 20–31','ma',i=>`instruction address bit ${20+i}`],
  ['MEMORY BUFFER','disk activity, 12 slots · test: 0130–0133','mb',i=>`disk slot ${i}${i<4?` (test: ${(0x130+i).toString(16).toUpperCase().padStart(4,'0')})`:''}`],
- ['ACCUMULATOR','tape activity, 12 slots · test: 0480, 0481, 0580','ac',i=>`tape slot ${i}${i<3?` (test: ${['0480','0481','0580'][i]})`:''}`],
+ ['ACCUMULATOR','3270 terminals (left) · tapes (right)','ac',i=>i<6?`connected 3270 terminal ${i+1}: dim = connected, bright = screen I/O`:`tape slot ${i-6}${i<9?` (test: ${['0480','0481','0580'][i-6]})`:''}`],
  ['MULTIPLIER QUOTIENT','PSW bits 0–11: system mask + protection key','mq',i=>`PSW bit ${i}: ${['always 0 in EC mode','PER mask','always 0 in EC mode','always 0 in EC mode','always 0 in EC mode','DAT mode','I/O mask','external mask'][i]||'protection key'}`]
 ];
 regs.forEach(([name,mean,key,tip],r)=>{
@@ -170,18 +170,21 @@ txt(879,580,'no function – never touch the machine',note);
 
 /* ---- simulated test run ---- */
 const bases=[0x001000,0x0A5000,0x55AA00,0xF00F00];
-const dasdP=[.85,.6,.34,.1], tapeP=[.55,.07,0];
-let dev={mb:0,ac:0};
+const dasdP=[.85,.6,.34,.1], tapeP=[.55,.07,0], termP=[.18,.06];
+let dev={mb:0,ac:0,term:[0,0]};
+/* terminals: lamps 0,1 (connected: 25 % glow, bright during I/O); tapes: lamps 6.. */
+const termBits=()=>dev.term.reduce((v,a,i)=>v|((a||Math.random()<.25)?1<<(11-i):0),0);
 function sample(){
  const wait=Math.random()<.4;
  const ia=wait?0x0010CA:(bases[Math.floor(Math.random()*4)]+((Math.random()*48)&~1));
  const sm=wait?0x03:0x00, cc=Math.floor(Math.random()*4), pm=wait?0xA:[0x0,0x8,0x4,0xC][Math.floor(Math.random()*4)];
- return {pc:ia>>12&4095, ma:ia&4095, mb:dev.mb, ac:dev.ac, mq:(sm<<4), cc:1<<cc, pm,
+ return {pc:ia>>12&4095, ma:ia&4095, mb:dev.mb, ac:dev.ac|termBits(), mq:(sm<<4), cc:1<<cc, pm,
   sup:1,prob:0,dat:0,ec:1,mc:0,ext:sm&1,ion:sm&2?1:0,wait:wait?1:0,run:wait?0:1,sc:0b00111,df:0,if:0,link:0};
 }
 function frame(n){
  dev.mb=dasdP.reduce((v,p,i)=>v|(Math.random()<p?1<<(11-i):0),0);
- dev.ac=tapeP.reduce((v,p,i)=>v|(Math.random()<p?1<<(11-i):0),0);
+ dev.ac=tapeP.reduce((v,p,i)=>v|(Math.random()<p?1<<(5-i):0),0);
+ dev.term=termP.map(p=>Math.random()<p);
  const on=new Array(lamps.length).fill(0);
  for(let s=0;s<n;s++){const st=sample();lamps.forEach((l,i)=>{if(st[l.key]>>l.bit&1)on[i]++})}
  return on.map(v=>v/n);
@@ -214,7 +217,7 @@ const groups=[
   ['MULTIPLIER QUOTIENT','PSW bits 0–11','System mask (PER, DAT, I/O, external) and the 4-bit protection key.']]],
  ['Devices',[
   ['MEMORY BUFFER','disks, 12 slots','Sorted by device number, 40 ms afterglow; more I/O, brighter lamp. Choose the list with panel370 mb.'],
-  ['ACCUMULATOR','tapes, 12 slots','The same for 3420, 3480 and friends. Choose the list with panel370 ac.'],
+  ['ACCUMULATOR','3270 terminals · tapes','Left: one lamp per connected 3270 terminal, dim while idle, bright during screen I/O. Right: tapes, like MEMORY BUFFER; panel370 split sets the number of tape slots (default 6).'],
   ['LINK','all other channels','Reader, printer, punch, 3270, CTC.']]],
  ['Condition code and program mask',[
   ['AND · TAD · ISZ · DCA','CC 0 · 1 · 2 · 3','Exactly one lamp per sample; on average the brightness shows which condition codes are common.'],

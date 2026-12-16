@@ -48,7 +48,7 @@ HC_CFLAGS = $(COMMON_CFLAGS) -DHAVE_CONFIG_H $(HVER) \
 
 HERC_LIBS = $(if $(HERC_LIB),-L$(HERC_LIB) -lherc -lhercs -lhercu)
 
-P8_SRC = vendor/pidp8i/gpio-common.c vendor/pidp8i/gpio-ils.c src/bridge.c
+P8_SRC = vendor/pidp8i/gpio-common.c vendor/pidp8i/gpio-ils.c src/bridge.c src/pin.c
 ifeq ($(VGPIO),1)
   P8_SRC   += src/vgpio.c
   P8_CFLAGS += -DPANEL370_VGPIO
@@ -64,7 +64,7 @@ HC_OBJ = $(OUT)/src/panel370.o
 all: $(OUT)/panel370.so
 
 $(OUT)/panel370.so: $(P8_OBJ) $(HC_OBJ)
-	$(CC) -shared -pthread -Wl,-Bsymbolic -o $@ $^ $(HERC_LIBS) -lm
+	$(CC) -shared -pthread -Wl,-Bsymbolic -o $@ $^ $(HERC_LIBS) -ldl -lm
 
 $(OUT)/src/panel370.o: src/panel370.c src/bridge.h
 	@mkdir -p $(dir $@)

@@ -19,7 +19,8 @@
  *   PC   PSW instruction address bits 8-19  (24-bit IA, high half)
  *   MA   PSW instruction address bits 20-31 (low half)
  *   MB   DASD activity, 12 slots
- *   AC   tape activity, 12 slots
+ *   AC   connected 3270 terminals (left: dim = connected, bright =
+ *        I/O) + tape activity (right, "split" slots)
  *   MQ   PSW bits 0-11: system mask + protection key
  *   AND TAD ISZ DCA   condition code 0 1 2 3 (one-hot)
  *   JMS JMP IOT OPR   program mask: fixed ovfl, dec ovfl, exp unfl, signif.
@@ -63,6 +64,7 @@ static volatile int cfg_page      = -1;     /* -1 = DF switches        */
 static U16 cfg_list[2][MAXLIST];            /* explicit MB/AC devnums  */
 static int cfg_nlist[2] = { -1, -1 };       /* -1 = automatic          */
 static volatile int cfg_dirty = 1;          /* rebuild slot table      */
+static volatile int cfg_tapes = 6;          /* AC: tape slots (right), rest = terminals (left) */
 static pthread_mutex_t cfg_mx = PTHREAD_MUTEX_INITIALIZER;
 
 /* ---------------------------------------------------------------- */
@@ -93,6 +95,18 @@ static SLOT   slot[2][NSLOT];
 static int    nclass[2];                    /* devices in class (auto) */
 static int    cur_page = -1, cur_cpu = -1;
 static double t_other;                      /* LINK afterglow          */
+
+/* AC left part: connected 3270 terminals (TN3270 client attached),
+ * packed from the left in device-number order. */
+typedef struct {
+    DEVBLK *dev;
+    U64     excps;
+    double  t_act;
+} TERM;
+static TERM     term[NSLOT];
+static int      nterm;                      /* entries in term[]       */
+static int      nterm_conn;                 /* connected, all          */
+static uint16_t ac_dim;                     /* idle terminals: dim     */
 static U64    other_excps;
 
 /* ---------------------------------------------------------------- */
@@ -152,8 +166,10 @@ static void build_slots(int page)
         int c = dev_class(d->devtype);
         if (c >= 0 && c < 2 && n[c] < 256) cls[c][n[c]++] = d;
     }
+    int ntape = cfg_tapes;
     pthread_mutex_lock(&cfg_mx);
     for (int r = 0; r < 2; r++) {
+        int psize = r ? ntape : NSLOT;          /* slots shown in row  */
         nclass[r] = n[r];
         qsort(cls[r], n[r], sizeof(DEVBLK *), cmp_dev);
         for (int s = 0; s < NSLOT; s++) {
@@ -162,9 +178,9 @@ static void build_slots(int page)
             int wanted = 0;
             U16 want = 0;
             int cnt = cfg_nlist[r] >= 0 ? cfg_nlist[r] : n[r];
-            if (cnt > 0) {
-                int pages = (cnt + NSLOT - 1) / NSLOT;   /* page wraps   */
-                int i = (page % pages) * NSLOT + s;
+            if (cnt > 0 && s < psize) {
+                int pages = (cnt + psize - 1) / psize;   /* page wraps   */
+                int i = (page % pages) * psize + s;
                 if (i < cnt && cfg_nlist[r] >= 0) {          /* list         */
                     want = cfg_list[r][i];
                     wanted = 1;
@@ -191,9 +207,12 @@ static void poll_devices(double t, uint16_t *mb, uint16_t *ac, int *link)
     static double t_chain;
     double hold = cfg_hold_ms / 1000.0;
     uint16_t rows[2] = { 0, 0 };
+    int ntape = cfg_tapes;
 
     for (int r = 0; r < 2; r++)
         for (int s = 0; s < NSLOT; s++) {
+            int pos = r ? NSLOT - ntape + s : s;  /* tapes sit on the right */
+            if (pos >= NSLOT) break;
             SLOT *sl = &slot[r][s];
             DEVBLK *d = sl->dev;
             if (!d || !d->allocated) continue;      /* detached meanwhile */
@@ -204,20 +223,58 @@ static void poll_devices(double t, uint16_t *mb, uint16_t *ac, int *link)
             }
             /* slot 0 = leftmost lamp = PDP-8 bit 0 = column 11 */
             if (sl->t_act > 0 && t - sl->t_act < hold)
-                rows[r] |= 1 << (NSLOT - 1 - s);
+                rows[r] |= 1 << (NSLOT - 1 - pos);
         }
 
     if (t - t_chain >= 0.010) {                 /* whole chain: 100/s  */
         U64 ox = 0;
         int obusy = 0;
+        DEVBLK *conn[256];
+        int nc = 0;
         t_chain = t;
         for (DEVBLK *d = sysblk.firstdev; d; d = d->nextdev)
             if (d->allocated && dev_class(d->devtype) == 2) {
                 ox += d->excps;
                 obusy |= d->busy;
+                if (d->devtype == 0x3270 && d->connected && nc < 256)
+                    conn[nc++] = d;
             }
         if (obusy || ox != other_excps) { t_other = t; other_excps = ox; }
+
+        /* re-pack connected terminals, keeping each one's history */
+        qsort(conn, nc, sizeof(DEVBLK *), cmp_dev);
+        int room = NSLOT - ntape;
+        if (room < 0) room = 0;
+        TERM nt[NSLOT];
+        int k = 0;
+        for (int i = 0; i < nc && k < room; i++, k++) {
+            nt[k].dev = conn[i]; nt[k].excps = conn[i]->excps; nt[k].t_act = 0;
+            for (int j = 0; j < nterm; j++)
+                if (term[j].dev == conn[i]) { nt[k] = term[j]; break; }
+        }
+        memcpy(term, nt, k * sizeof(TERM));
+        nterm = k;
+        nterm_conn = nc;
     }
+
+    /* terminals: bright while I/O (with afterglow), dim while idle */
+    uint16_t dim = 0;
+    for (int i = 0; i < nterm; i++) {
+        TERM *tm = &term[i];
+        DEVBLK *d = tm->dev;
+        int s = i;
+        if (s >= NSLOT - ntape || !d->allocated || !d->connected) continue;
+        U64 x = d->excps;
+        if (d->busy || d->startpending || x != tm->excps) {
+            tm->t_act = t;
+            tm->excps = x;
+        }
+        if (tm->t_act > 0 && t - tm->t_act < hold)
+            rows[1] |= 1 << (NSLOT - 1 - s);
+        else
+            dim |= 1 << (NSLOT - 1 - s);
+    }
+    ac_dim = dim;
 
     *mb = rows[0];
     *ac = rows[1];
@@ -333,7 +390,7 @@ static void *sampler(void *arg)
             row[0] = row[1] = row[4] = row[5] = row[6] = 0;
 
         row[2] = mb;
-        row[3] = ac;
+        row[3] = ac | ((smp_count & 3) == 0 ? ac_dim : 0);  /* dim = 25 % */
         row[7] = ((uint16_t)(page & 7) << 9) | ((uint16_t)(cpu & 7) << 6)
                | (link ? 1 << 5 : 0);
 
@@ -474,7 +531,7 @@ static void p370_stop(void)
 /* Console command: panel370 ...                                    */
 /* ---------------------------------------------------------------- */
 static const char *rowname[PB_ROWS] = {
-    "PC  IA hi", "MA  IA lo", "MB  DASD ", "AC  tape ",
+    "PC  IA hi", "MA  IA lo", "MB  DASD ", "AC trm/tp",
     "MQ  sm+key", "IR/state ", "SC/R/P/I ", "DF IF L  "
 };
 
@@ -527,15 +584,22 @@ static void status(void)
         logmsg(P370 ": switches not read (panel not running)\n");
     for (int r = 0; r < 2; r++) {
         char line[200];
-        int k = snprintf(line, sizeof line, "%s %s:", r ? "AC tape" : "MB DASD",
+        int k = snprintf(line, sizeof line, "%s %s:", r ? "AC tape (right)" : "MB DASD",
                          cfg_nlist[r] >= 0 ? "(list)" : "(auto)");
-        for (int s = 0; s < NSLOT && k < (int)sizeof line - 7; s++) {
+        for (int s = 0; s < (r ? cfg_tapes : NSLOT) && k < (int)sizeof line - 7; s++) {
             const SLOT *sl = &slot[r][s];
             if (sl->dev)         k += snprintf(line + k, sizeof line - k, " %04X", sl->devnum);
             else if (sl->wanted) k += snprintf(line + k, sizeof line - k, " %04X?", sl->devnum);
             else                 k += snprintf(line + k, sizeof line - k, " ----");
         }
         logmsg(P370 ": %s  [%d in class]\n", line, nclass[r]);
+    }
+    {
+        char line[200];
+        int k = snprintf(line, sizeof line, "AC terminals (lamps 0-%d):", NSLOT - 1 - cfg_tapes);
+        for (int i = 0; i < nterm && k < (int)sizeof line - 7; i++)
+            k += snprintf(line + k, sizeof line - k, " %04X", term[i].dev->devnum);
+        logmsg(P370 ": %s  [%d connected]\n", line, nterm_conn);
     }
 }
 
@@ -568,7 +632,8 @@ static void help(void)
       "  panel370 cpu <n>|sw      CPU shown (sw = IF switches)\n"
       "  panel370 page <n>|sw     device page (sw = DF switches)\n"
       "  panel370 mb auto|<list>  DASD slots, e.g. 0130-0137,0240\n"
-      "  panel370 ac auto|<list>  tape slots, e.g. 0480-0483\n");
+      "  panel370 ac auto|<list>  tape slots, e.g. 0480-0483\n"
+      "  panel370 split <n>       AC: n tape slots right, rest = 3270s left\n");
     if (pb_virtual())
         logmsg("  panel370 vsw <row> <octal>  close virtual switches (row 0 SR, 1 DF/IF, 2 ctl)\n");
 }
@@ -616,6 +681,12 @@ static void p370_cmd(char *args)
         else                                    /* let the sampler rebuild */
             for (int i = 0; i < 200 && cfg_dirty; i++) usleep(1000);
         logmsg(P370 ": %s %s\n", verb, n < 0 ? "auto" : "list set"); return;
+    }
+    if (!strcasecmp(verb, "split") && rest) {
+        int v = atoi(rest);
+        if (v < 0 || v > NSLOT || (v == 0 && *rest != '0')) { logmsg(P370 ": split 0..12 (tape slots in AC)\n"); return; }
+        cfg_tapes = v; cfg_dirty = 1;
+        logmsg(P370 ": AC = %d tape slots + %d terminal slots\n", v, NSLOT - v); return;
     }
     if (!strcasecmp(verb, "vsw") && rest && pb_virtual()) {
         int row; unsigned m;
@@ -679,22 +750,44 @@ static void p370_shutdown(void *arg)
     pthread_mutex_unlock(&cmd_mx);
 }
 
+/* "rmmod panel370" reaches HDL through our own panel_command hook, so
+ * HDL's dlclose() would pull the code out from under a live stack
+ * frame.  Take an extra reference with RTLD_NODELETE: dlclose() then
+ * leaves the code mapped, rmmod returns safely, and a later ldmod of
+ * the same file reuses it (a rebuilt file loads as a fresh copy). */
+static int pinned;
+
+static void pin_self(void)
+{
+    if (pinned) return;
+    if (pb_pin_self())                          /* src/pin.c           */
+        pinned = 1;
+    else
+        logmsg(P370 ": cannot pin module in memory, rmmod disabled\n");
+}
+
 HDL_REGISTER_SECTION;
 {
+    pin_self();
     HDL_REGISTER( panel_command, p370_panel_command );
     hdl_addshut( P370, p370_shutdown, (void *)1 );
 }
 END_REGISTER_SECTION
 
-/* "rmmod panel370" reaches HDL through our own panel_command hook, so
- * dlclose() would pull the code out from under a live stack frame.
- * Therefore: stop everything, but stay loaded (like dyngui does). */
+/* rmmod: stop everything.  Unloading is only allowed when pin_self()
+ * worked; otherwise stay loaded (like dyngui does).  The shutdown hook
+ * is left registered on purpose: its code stays mapped and it is a
+ * no-op once stopped (hdl_delshut is unsafe for the last list entry). */
 HDL_FINAL_SECTION;
 {
     p370_shutdown(NULL);
     if (!sysblk.shutdown && !in_shutdown) {
-        logmsg(P370 ": stopped; the module stays loaded (use 'panel370 start' to resume)\n");
-        rc = 1;
+        if (pinned)
+            logmsg(P370 ": stopped and unloaded; ldmod loads it again\n");
+        else {
+            logmsg(P370 ": stopped; the module stays loaded (use 'panel370 start' to resume)\n");
+            rc = 1;
+        }
     }
 }
 END_FINAL_SECTION

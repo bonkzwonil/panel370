@@ -20,4 +20,7 @@ int      pb_virtual(void);               /* 1 = built against vgpio           */
 /* vgpio only: electrical duty per LED since last call, 0..1 */
 int      pb_vgpio_snapshot(float out[PB_ROWS][PB_COLS]);
 void     pb_vgpio_set_switches(int row, uint16_t closed_mask);
+/* pin.c: keep this module mapped after dlclose(); 1 = ok */
+int pb_pin_self(void);
+
 #endif

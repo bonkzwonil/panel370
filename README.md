@@ -6,7 +6,8 @@ loadable module that turns the front panel of a
 It drives the lamps and reads the switches with the PiDP-8/I's own GPIO
 code, including its incandescent lamp simulator. The lamps glow and fade
 like the real thing, but they show what a 370 is doing: the 24-bit PSW
-instruction address, DASD and tape activity, and the PSW state bits.
+instruction address, DASD and tape activity, connected terminals, and
+the PSW state bits.
 
 ![The PiDP-8/I panel labelled with what each lamp shows under S/370](docs/panel-map.png)
 
@@ -20,7 +21,7 @@ An interactive version of this map, with lamps that light up, is in
 | PROGRAM COUNTER | PSW instruction address bits 8–19 (high half of the 24-bit address) |
 | MEMORY ADDRESS | PSW instruction address bits 20–31 (low half) |
 | MEMORY BUFFER | DASD activity, 12 slots (leftmost = slot 0) |
-| ACCUMULATOR | tape activity, 12 slots |
+| ACCUMULATOR | left: connected 3270 terminals (dim = connected, bright = I/O); right: tape activity (`panel370 split <n>` = tape slots, default 6) |
 | MULTIPLIER QUOTIENT | PSW bits 0–11: system mask (8) and protection key (4) |
 | AND TAD ISZ DCA | condition code 0 1 2 3 (one lamp) |
 | JMS JMP IOT OPR | program mask: fixed-point overflow, decimal overflow, exponent underflow, significance |
@@ -45,7 +46,15 @@ A device counts as active while it is busy or has a start pending, or
 when its EXCP count changed. An afterglow (`hold`, default 40 ms) keeps
 short cached CCKD I/Os visible. The slots fill with the DASD and tape
 devices in device-number order, or with an explicit list. With more than
-12 devices, the DF switches select the page.
+12 disks or more tape devices than tape slots, the DF switches select the
+page.
+
+The left part of the ACCUMULATOR shows 3270 terminals that have a TN3270
+client connected, packed from the left in device-number order. Hercules
+knows about the connection, not about the VTAM or TSO logon, so a
+terminal showing the logon screen counts too. An idle connected terminal
+glows dimly (a quarter of the samples); each screen I/O lights it fully,
+with the same afterglow as the disks.
 
 ### Switches
 
@@ -101,16 +110,23 @@ panel370 cpu <n>|sw      CPU shown (sw = IF switches)
 panel370 page <n>|sw     device page (sw = DF switches)
 panel370 mb auto|<list>  DASD slots, e.g. 0130-0137,0240
 panel370 ac auto|<list>  tape slots, e.g. 0480-0483
+panel370 split <n>       AC: n tape slots right (default 6), rest = 3270s left
 panel370 vsw <row> <oct> virtual-panel build only: close switches
 ```
 
 `ldmod` only loads the module; nothing touches the GPIO until `panel370
 start`. `panel370 stop` darkens the lamps and releases the pins.
-`rmmod` is refused while Hercules runs: the command reaches the module
-through its own command hook, and unloading the code under that stack
-frame could crash Hercules. The module is unloaded at Hercules shutdown,
-after a shutdown hook has stopped the sampler and before CPUs and
-devices are released.
+`rmmod /full/path/to/panel370.so` stops the panel and unloads the module,
+so you can replace it without restarting Hercules: rebuild with `make`,
+then `ldmod` and `panel370 start` again. Install a new file by replacing
+it (`make`, or `cp` to a temporary name and `mv`), never by copying over
+the loaded file in place: that rewrites code Hercules is running.
+
+The command reaches the module through its own command hook, so the
+module pins itself in memory (`RTLD_NODELETE`): HDL's `dlclose()` then
+cannot pull the code out from under that stack frame. A rebuilt file
+loads as a fresh copy next to the old, stopped one. At Hercules shutdown
+a shutdown hook stops the sampler before CPUs and devices are released.
 
 ## Never two masters on one panel
 

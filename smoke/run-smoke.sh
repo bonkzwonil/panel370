@@ -3,7 +3,8 @@
 # Copyright (C) 2026 Mathias Menzel-Nielsen <bonkzwonil@gmail.com>
 #
 # Load a panel370.so (built with VGPIO=1) into a throw-away Hercules,
-# start and stop the panel, refuse rmmod, quit, and check the log.
+# start the panel, rmmod it while running, ldmod and start it again,
+# quit with the module loaded, and check the log.
 #
 #   smoke/run-smoke.sh path/to/panel370.so [hercules-prefix]
 #
@@ -19,7 +20,7 @@ else
 fi
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-sed -e "s#^ldmod panel370\$#ldmod $SO#" -e "s#^rmmod panel370\$#rmmod $SO#" "$HERE/smoke.rc" > "$WORK/smoke.rc"
+sed -e "s#^ldmod panel370\$#ldmod $SO#g" -e "s#^rmmod panel370\$#rmmod $SO#g" "$HERE/smoke.rc" > "$WORK/smoke.rc"
 cp "$HERE/smoke.cnf" "$WORK/"
 cd "$WORK"
 HERCULES_RC=smoke.rc timeout 120 "${BIN}hercules" -d -f smoke.cnf \
@@ -29,8 +30,11 @@ fail=0
 check() { grep -q -- "$1" out.log || { echo "FAIL: missing: $1"; fail=1; }; }
 check "panel370 .*: started (virtual GPIO"
 check "panel370 .*: running, gpio=virtual, [1-9][0-9]* samples/s"
-check "panel370 .*: stopped"
-check "HHC01523E"            # rmmod refused while Hercules runs
+check "panel370: stopped and unloaded"
+[ "$(grep -c 'panel370 .*: started (virtual GPIO' out.log)" = 2 ] || { echo "FAIL: no restart after reload"; fail=1; }
+[ "$(grep -c 'panel370 .*: running, gpio=virtual, [1-9][0-9]* samples/s' out.log)" -ge 3 ] || { echo "FAIL: sampler after reload"; fail=1; }
+if grep -q "HHC01523E" out.log; then echo "FAIL: rmmod refused"; fail=1; fi
 check "HHC01603I quit"
-grep -E "panel370|HHC01523E" out.log
+check "HHC01422I Configuration released"
+grep -E "panel370|HHC015" out.log
 [ $fail = 0 ] && echo "SMOKE OK" || { echo "--- full log ---"; cat out.log; exit 1; }
