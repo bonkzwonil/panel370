@@ -22,8 +22,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # updates already in the image, so use it whenever it has this release.
 if command -v apt-get >/dev/null && [ "$(id -u)" = 0 ]; then
     export DEBIAN_FRONTEND=noninteractive
-    . /etc/os-release
-    C=$VERSION_CODENAME
+    # subshell: os-release also sets NAME, which would clobber ours
+    C=$(. /etc/os-release && echo "$VERSION_CODENAME")
     ARCHIVE=http://archive.debian.org
     # perl-base is in every Debian image; curl/wget are not
     if perl -e 'use IO::Socket::INET; my $s=IO::Socket::INET->new(PeerAddr=>"archive.debian.org:80",Timeout=>10) or exit 1; print $s "HEAD /debian/dists/$ARGV[0]/Release HTTP/1.0\r\nHost: archive.debian.org\r\n\r\n"; exit((<$s> =~ / 200 /) ? 0 : 1)' "$C"; then
