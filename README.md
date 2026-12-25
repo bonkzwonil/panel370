@@ -85,7 +85,9 @@ Raspberry Pi OS that means membership in the `gpio` group.
 ### Prebuilt modules
 
 Every release has modules for Raspberry Pi OS (bullseye or later),
-32-bit (`armhf`) and 64-bit (`arm64`):
+32-bit (`armhf`) and 64-bit (`arm64`). Tagged releases are fixed
+versions; the pre-release [`latest`](../../releases/tag/latest) is
+rebuilt from `main` after every successful CI run.
 
 | Hercules | release file |
 |---|---|
