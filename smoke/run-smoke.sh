@@ -23,8 +23,19 @@ trap 'rm -rf "$WORK"' EXIT
 sed -e "s#^ldmod panel370\$#ldmod $SO#g" -e "s#^rmmod panel370\$#rmmod $SO#g" "$HERE/smoke.rc" > "$WORK/smoke.rc"
 cp "$HERE/smoke.cnf" "$WORK/"
 cd "$WORK"
+rc=0
 HERCULES_RC=smoke.rc timeout 120 "${BIN}hercules" -d -f smoke.cnf \
-    < /dev/null > out.log 2>&1 || { cat out.log; echo "FAIL: hercules exit $?"; exit 1; }
+    < /dev/null > out.log 2>&1 || rc=$?
+if [ $rc != 0 ]; then
+    cat out.log
+    case $rc in
+        124) why=" (timeout)" ;;
+        12[5-8]|[0-9]|[0-9][0-9]|1[01][0-9]|12[0-3]) why= ;;
+        *) why=" (signal $((rc - 128)))" ;;
+    esac
+    echo "FAIL: hercules exit $rc$why"
+    exit 1
+fi
 
 fail=0
 check() { grep -q -- "$1" out.log || { echo "FAIL: missing: $1"; fail=1; }; }
