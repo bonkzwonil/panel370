@@ -32,7 +32,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/herc
-          key: hercules-${{ env.HERCULES_SMOKE_REF }}-ubuntu-24.04-v1
+          key: hercules-${{ env.HERCULES_SMOKE_REF }}-ubuntu-24.04-v2
 
       - name: Build Hercules ${{ env.HERCULES_SMOKE_REF }}
         if: steps.herc-cache.outputs.cache-hit != 'true'
@@ -41,7 +41,9 @@ jobs:
           cd ~/hyperion-full
           git -c advice.detachedHead=false checkout -q "$HERCULES_SMOKE_REF"
           ./autogen.sh > /dev/null
-          ./configure --prefix="$HOME/herc" > /dev/null
+          # Hercules defaults to -march=native; a cached build must run on
+          # whatever CPU the next runner has.
+          ./configure --prefix="$HOME/herc" --enable-optimization="-O2 -g" > /dev/null
           make -j"$(nproc)" > make.log 2>&1 || { tail -50 make.log; exit 1; }
           make install > /dev/null
 
